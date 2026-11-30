@@ -17,5 +17,6 @@ public class K8sPodDTO {
     private String creationTimestamp;
     private Map<String, String> labels;
     private List<K8sContainerDTO> containers;
+    private List<K8sConditionDTO> conditions;
     private boolean ready;
 }

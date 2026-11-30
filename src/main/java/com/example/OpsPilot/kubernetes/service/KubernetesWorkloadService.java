@@ -6,6 +6,7 @@ import com.example.OpsPilot.kubernetes.dto.K8sServiceDTO;
 import com.example.OpsPilot.kubernetes.exception.KubernetesException;
 import com.example.OpsPilot.kubernetes.mapper.DeploymentMapper;
 import com.example.OpsPilot.kubernetes.mapper.PodMapper;
+import com.example.OpsPilot.kubernetes.util.KubernetesValidation;
 import io.kubernetes.client.openapi.ApiClient;
 import io.kubernetes.client.openapi.ApiException;
 import io.kubernetes.client.openapi.apis.AppsV1Api;
@@ -17,8 +18,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -32,6 +33,7 @@ public class KubernetesWorkloadService {
     // ── Pods ──────────────────────────────────────────────────────────────────
 
     public List<K8sPodDTO> listPods(String namespace) {
+        KubernetesValidation.validateOptionalNamespace(namespace);
         try {
             CoreV1Api api = new CoreV1Api(apiClient);
             V1PodList podList = (namespace != null && !namespace.isBlank())
@@ -48,14 +50,15 @@ public class KubernetesWorkloadService {
     }
 
     public K8sPodDTO getPodDetails(String namespace, String podName) {
-        validateNames(namespace, podName);
+        KubernetesValidation.validateNamespaceAndPod(namespace, podName);
         try {
             CoreV1Api api = new CoreV1Api(apiClient);
             V1Pod pod = api.readNamespacedPod(podName, namespace).execute();
             return podMapper.toDTO(pod);
         } catch (ApiException e) {
-            if (e.getCode() == 404) throw new KubernetesException(
-                    "Pod not found: " + namespace + "/" + podName, 404, e);
+            if (e.getCode() == 404) {
+                throw new KubernetesException("Pod not found: " + namespace + "/" + podName, 404, e);
+            }
             throw KubernetesClusterService.mapApiException("Failed to get pod details", e);
         } catch (Exception e) {
             log.error("Unexpected error getting pod details", e);
@@ -66,6 +69,7 @@ public class KubernetesWorkloadService {
     // ── Deployments ───────────────────────────────────────────────────────────
 
     public List<K8sDeploymentDTO> listDeployments(String namespace) {
+        KubernetesValidation.validateOptionalNamespace(namespace);
         try {
             AppsV1Api api = new AppsV1Api(apiClient);
             V1DeploymentList list = (namespace != null && !namespace.isBlank())
@@ -84,6 +88,7 @@ public class KubernetesWorkloadService {
     // ── Services ──────────────────────────────────────────────────────────────
 
     public List<K8sServiceDTO> listServices(String namespace) {
+        KubernetesValidation.validateOptionalNamespace(namespace);
         try {
             CoreV1Api api = new CoreV1Api(apiClient);
             V1ServiceList list = (namespace != null && !namespace.isBlank())
@@ -105,26 +110,35 @@ public class KubernetesWorkloadService {
         List<String> ports = new ArrayList<>();
         if (spec != null && spec.getPorts() != null) {
             for (var p : spec.getPorts()) {
-                String portStr = p.getPort() + ":" + (p.getNodePort() != null ? p.getNodePort() : "-") + "/" + p.getProtocol();
+                String protocol = p.getProtocol() != null ? p.getProtocol() : "TCP";
+                String portStr = p.getPort() + ":" + (p.getNodePort() != null ? p.getNodePort() : "-") + "/" + protocol;
                 ports.add(portStr);
             }
         }
+        List<String> externalIPs = new ArrayList<>();
+        if (spec != null && spec.getExternalIPs() != null) {
+            externalIPs.addAll(spec.getExternalIPs());
+        }
+        if (svc.getStatus() != null && svc.getStatus().getLoadBalancer() != null
+                && svc.getStatus().getLoadBalancer().getIngress() != null) {
+            for (var ingress : svc.getStatus().getLoadBalancer().getIngress()) {
+                if (ingress.getIp() != null && !ingress.getIp().isBlank()) {
+                    externalIPs.add(ingress.getIp());
+                } else if (ingress.getHostname() != null && !ingress.getHostname().isBlank()) {
+                    externalIPs.add(ingress.getHostname());
+                }
+            }
+        }
+
         return K8sServiceDTO.builder()
                 .name(meta.getName())
                 .namespace(meta.getNamespace())
                 .type(spec != null ? spec.getType() : null)
                 .clusterIP(spec != null ? spec.getClusterIP() : null)
-                .externalIPs(spec != null && spec.getExternalIPs() != null ? spec.getExternalIPs() : List.of())
+                .externalIPs(externalIPs)
                 .ports(ports)
-                .selector(spec != null ? spec.getSelector() : null)
+                .selector(spec != null && spec.getSelector() != null ? spec.getSelector() : Map.of())
                 .creationTimestamp(meta.getCreationTimestamp() != null ? meta.getCreationTimestamp().toString() : null)
                 .build();
-    }
-
-    private void validateNames(String namespace, String podName) {
-        if (namespace == null || namespace.isBlank()) throw new IllegalArgumentException("Namespace is required");
-        if (podName == null || podName.isBlank()) throw new IllegalArgumentException("Pod name is required");
-        if (!namespace.matches("[a-z0-9][a-z0-9\\-]{0,62}")) throw new IllegalArgumentException("Invalid namespace name");
-        if (!podName.matches("[a-z0-9][a-z0-9\\-.]{0,252}")) throw new IllegalArgumentException("Invalid pod name");
     }
 }

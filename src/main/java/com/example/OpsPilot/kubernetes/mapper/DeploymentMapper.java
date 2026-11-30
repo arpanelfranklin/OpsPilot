@@ -1,5 +1,6 @@
 package com.example.OpsPilot.kubernetes.mapper;
 
+import com.example.OpsPilot.kubernetes.dto.K8sConditionDTO;
 import com.example.OpsPilot.kubernetes.dto.K8sDeploymentDTO;
 import io.kubernetes.client.openapi.models.V1Deployment;
 import io.kubernetes.client.openapi.models.V1DeploymentCondition;
@@ -26,13 +27,29 @@ public class DeploymentMapper {
                     .collect(Collectors.toList());
         }
 
-        // Find the most relevant condition (Available takes priority)
+        List<K8sConditionDTO> conditions = List.of();
         String condition = null;
         if (status != null && status.getConditions() != null) {
+            conditions = status.getConditions().stream()
+                    .map(c -> K8sConditionDTO.builder()
+                            .type(c.getType())
+                            .status(c.getStatus())
+                            .reason(c.getReason())
+                            .message(c.getMessage())
+                            .lastTransitionTime(c.getLastTransitionTime() != null ? c.getLastTransitionTime().toString() : null)
+                            .build())
+                    .toList();
+
             condition = status.getConditions().stream()
                     .filter(c -> "True".equals(c.getStatus()))
                     .map(V1DeploymentCondition::getType)
-                    .findFirst().orElse(null);
+                    .filter("Available"::equals)
+                    .findFirst()
+                    .orElseGet(() -> status.getConditions().stream()
+                            .filter(c -> "True".equals(c.getStatus()))
+                            .map(V1DeploymentCondition::getType)
+                            .findFirst()
+                            .orElse(null));
         }
 
         return K8sDeploymentDTO.builder()
@@ -45,6 +62,7 @@ public class DeploymentMapper {
                 .images(images)
                 .creationTimestamp(meta.getCreationTimestamp() != null ? meta.getCreationTimestamp().toString() : null)
                 .condition(condition)
+                .conditions(conditions)
                 .build();
     }
 }

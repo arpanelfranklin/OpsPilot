@@ -26,10 +26,13 @@ if [[ "${ACTION}" == "delete" ]]; then
   exit 0
 fi
 
-# ── 2. Base (namespace + secrets) ─────────────────────────────────────────
-echo "🔧  Applying base resources..."
+# ── 2. Base (namespace + secrets + read-only RBAC) ────────────────────────
+echo "🔧  Applying base resources and RBAC..."
 kubectl apply -f "${SCRIPT_DIR}/base/namespace.yml"
 kubectl apply -f "${SCRIPT_DIR}/base/secrets.yml"
+kubectl apply -f "${SCRIPT_DIR}/opspilot/serviceaccount.yaml"
+kubectl apply -f "${SCRIPT_DIR}/opspilot/role.yaml"
+kubectl apply -f "${SCRIPT_DIR}/opspilot/rolebinding.yaml"
 
 # ── 3. PostgreSQL ──────────────────────────────────────────────────────────
 echo "🗄️   Applying PostgreSQL..."

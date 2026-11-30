@@ -2,6 +2,7 @@ package com.example.OpsPilot.kubernetes.service;
 
 import com.example.OpsPilot.kubernetes.dto.PodLogDTO;
 import com.example.OpsPilot.kubernetes.exception.KubernetesException;
+import com.example.OpsPilot.kubernetes.util.KubernetesValidation;
 import io.kubernetes.client.openapi.ApiClient;
 import io.kubernetes.client.openapi.ApiException;
 import io.kubernetes.client.openapi.apis.CoreV1Api;
@@ -26,11 +27,17 @@ public class KubernetesLogService {
     /**
      * Retrieve logs from a specific container inside a pod.
      * Enforces a hard maximum of 500 lines and validates all input parameters.
+     * Never persists logs or writes raw container output into backend logs.
      */
     public PodLogDTO getPodLogs(String namespace, String podName, String container,
                                 Integer tailLines, boolean previous) {
-        validateNames(namespace, podName);
-        int lines = (tailLines == null || tailLines <= 0) ? DEFAULT_TAIL_LINES : Math.min(tailLines, MAX_TAIL_LINES);
+        KubernetesValidation.validateNamespaceAndPod(namespace, podName);
+        KubernetesValidation.validateOptionalContainer(container);
+
+        if (tailLines != null && tailLines <= 0) {
+            throw new IllegalArgumentException("tailLines must be greater than 0");
+        }
+        int lines = (tailLines == null) ? DEFAULT_TAIL_LINES : Math.min(tailLines, MAX_TAIL_LINES);
 
         try {
             CoreV1Api api = new CoreV1Api(apiClient);
@@ -45,7 +52,7 @@ public class KubernetesLogService {
 
             List<String> logLines = (raw == null || raw.isBlank())
                     ? List.of()
-                    : Arrays.asList(raw.split("\n"));
+                    : Arrays.asList(raw.split("\\R"));
 
             return PodLogDTO.builder()
                     .namespace(namespace)
@@ -58,24 +65,33 @@ public class KubernetesLogService {
                     .build();
 
         } catch (ApiException e) {
-            log.warn("Failed to get pod logs for {}/{}: {} {}", namespace, podName, e.getCode(), e.getResponseBody());
-            if (e.getCode() == 404) throw new KubernetesException(
-                    "Pod not found: " + namespace + "/" + podName, 404, e);
-            if (e.getCode() == 400 && e.getResponseBody() != null && e.getResponseBody().contains("container")) {
-                throw new KubernetesException(
-                        "Container not found or not ready. Check container name.", 400, e);
+            log.warn("Failed to get pod logs for {}/{}: HTTP {}", namespace, podName, e.getCode());
+            if (e.getCode() == 404) {
+                throw new KubernetesException("Pod not found: " + namespace + "/" + podName, 404, e);
+            }
+            String body = e.getResponseBody() != null ? e.getResponseBody().toLowerCase() : "";
+            if (e.getCode() == 400) {
+                if (body.contains("is not valid for pod")) {
+                    throw new KubernetesException(
+                            "Container not found in pod " + podName + (container != null ? ": " + container : ""), 404, e);
+                }
+                if (body.contains("previous terminated container") && body.contains("not found")) {
+                    throw new KubernetesException(
+                            "Previous container logs are not available for " + namespace + "/" + podName, 404, e);
+                }
+                if (body.contains("waiting to start") || body.contains("containercreating")) {
+                    throw new KubernetesException(
+                            "Logs are currently unavailable because the container is still starting", 400, e);
+                }
+                if (body.contains("container")) {
+                    throw new KubernetesException(
+                            "Container not found or not ready. Check container name.", 400, e);
+                }
             }
             throw KubernetesClusterService.mapApiException("Failed to retrieve logs", e);
         } catch (Exception e) {
-            log.error("Unexpected error retrieving logs for {}/{}", namespace, podName, e);
+            log.error("Unexpected error retrieving logs for {}/{}: {}", namespace, podName, e.getMessage());
             throw new KubernetesException("Failed to retrieve logs: " + e.getMessage(), 503, e);
         }
-    }
-
-    private void validateNames(String namespace, String podName) {
-        if (namespace == null || namespace.isBlank()) throw new IllegalArgumentException("Namespace is required");
-        if (podName == null || podName.isBlank()) throw new IllegalArgumentException("Pod name is required");
-        if (!namespace.matches("[a-z0-9][a-z0-9\\-]{0,62}")) throw new IllegalArgumentException("Invalid namespace name");
-        if (!podName.matches("[a-z0-9][a-z0-9\\-.]{0,252}")) throw new IllegalArgumentException("Invalid pod name");
     }
 }

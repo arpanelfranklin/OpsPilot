@@ -41,9 +41,9 @@ public class NodeMapper {
         Map<String, String> allocatable = new LinkedHashMap<>();
         if (status != null) {
             if (status.getCapacity() != null)
-                status.getCapacity().forEach((k, v) -> capacity.put(k, v.toString()));
+                status.getCapacity().forEach((k, v) -> capacity.put(k, v.toSuffixedString()));
             if (status.getAllocatable() != null)
-                status.getAllocatable().forEach((k, v) -> allocatable.put(k, v.toString()));
+                status.getAllocatable().forEach((k, v) -> allocatable.put(k, v.toSuffixedString()));
         }
 
         String kubeletVersion = null;

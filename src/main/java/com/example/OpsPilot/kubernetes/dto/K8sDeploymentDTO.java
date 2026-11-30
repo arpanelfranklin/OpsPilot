@@ -15,4 +15,5 @@ public class K8sDeploymentDTO {
     private List<String> images;
     private String creationTimestamp;
     private String condition;       // Available | Progressing | etc.
+    private List<K8sConditionDTO> conditions;
 }

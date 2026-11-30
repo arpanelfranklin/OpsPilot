@@ -1,5 +1,6 @@
 package com.example.OpsPilot.kubernetes.mapper;
 
+import com.example.OpsPilot.kubernetes.dto.K8sConditionDTO;
 import com.example.OpsPilot.kubernetes.dto.K8sContainerDTO;
 import com.example.OpsPilot.kubernetes.dto.K8sPodDTO;
 import io.kubernetes.client.openapi.models.*;
@@ -17,6 +18,7 @@ public class PodMapper {
         var status = pod.getStatus();
 
         List<K8sContainerDTO> containers = buildContainerDTOs(spec, status);
+        List<K8sConditionDTO> conditions = buildConditionDTOs(status);
 
         int totalRestarts = containers.stream().mapToInt(K8sContainerDTO::getRestartCount).sum();
         boolean ready = isReady(status);
@@ -25,14 +27,15 @@ public class PodMapper {
         return K8sPodDTO.builder()
                 .name(meta.getName())
                 .namespace(meta.getNamespace())
-                .phase(status != null ? status.getPhase() : "Unknown")
+                .phase(status != null && status.getPhase() != null ? status.getPhase() : "Unknown")
                 .displayStatus(displayStatus)
                 .podIP(status != null ? status.getPodIP() : null)
                 .nodeName(spec != null ? spec.getNodeName() : null)
                 .restartCount(totalRestarts)
                 .creationTimestamp(meta.getCreationTimestamp() != null ? meta.getCreationTimestamp().toString() : null)
-                .labels(meta.getLabels())
+                .labels(meta.getLabels() != null ? meta.getLabels() : Map.of())
                 .containers(containers)
+                .conditions(conditions)
                 .ready(ready)
                 .build();
     }
@@ -64,21 +67,27 @@ public class PodMapper {
             restartCount = cs.getRestartCount() != null ? cs.getRestartCount() : 0;
             V1ContainerState s = cs.getState();
             if (s != null) {
-                if (s.getRunning() != null) state = "Running";
-                else if (s.getWaiting() != null) {
+                if (s.getRunning() != null) {
+                    state = "Running";
+                } else if (s.getWaiting() != null) {
                     state = "Waiting";
                     waitingReason = s.getWaiting().getReason();
-                } else if (s.getTerminated() != null) state = "Terminated";
+                } else if (s.getTerminated() != null) {
+                    state = "Terminated";
+                    waitingReason = s.getTerminated().getReason();
+                }
             }
         }
 
         Map<String, String> requests = new LinkedHashMap<>();
         Map<String, String> limits = new LinkedHashMap<>();
         if (container.getResources() != null) {
-            if (container.getResources().getRequests() != null)
-                container.getResources().getRequests().forEach((k, v) -> requests.put(k, v.toString()));
-            if (container.getResources().getLimits() != null)
-                container.getResources().getLimits().forEach((k, v) -> limits.put(k, v.toString()));
+            if (container.getResources().getRequests() != null) {
+                container.getResources().getRequests().forEach((k, v) -> requests.put(k, v.toSuffixedString()));
+            }
+            if (container.getResources().getLimits() != null) {
+                container.getResources().getLimits().forEach((k, v) -> limits.put(k, v.toSuffixedString()));
+            }
         }
 
         return K8sContainerDTO.builder()
@@ -93,17 +102,47 @@ public class PodMapper {
                 .build();
     }
 
+    private List<K8sConditionDTO> buildConditionDTOs(V1PodStatus status) {
+        if (status == null || status.getConditions() == null) return List.of();
+        return status.getConditions().stream()
+                .map(c -> K8sConditionDTO.builder()
+                        .type(c.getType())
+                        .status(c.getStatus())
+                        .reason(c.getReason())
+                        .message(c.getMessage())
+                        .lastTransitionTime(c.getLastTransitionTime() != null ? c.getLastTransitionTime().toString() : null)
+                        .build())
+                .toList();
+    }
+
     /**
-     * Enriches the pod phase with container waiting reasons.
+     * Enriches the pod phase with container waiting/termination reasons.
      * CrashLoopBackOff is a container waiting reason, not a pod phase —
      * map it into displayStatus for accurate UI representation.
      */
     private String resolveDisplayStatus(V1PodStatus status, List<K8sContainerDTO> containers) {
         if (status == null) return "Unknown";
-        // Check container waiting reasons first
         for (K8sContainerDTO c : containers) {
-            String reason = c.getWaitingReason();
-            if (reason != null && !reason.isBlank()) return reason; // e.g., CrashLoopBackOff
+            if ("Waiting".equals(c.getState()) && c.getWaitingReason() != null && !c.getWaitingReason().isBlank()) {
+                return c.getWaitingReason(); // e.g., CrashLoopBackOff, ImagePullBackOff, ErrImagePull
+            }
+        }
+        if (status.getInitContainerStatuses() != null) {
+            for (V1ContainerStatus ics : status.getInitContainerStatuses()) {
+                if (ics.getState() != null && ics.getState().getWaiting() != null
+                        && ics.getState().getWaiting().getReason() != null) {
+                    return ics.getState().getWaiting().getReason();
+                }
+            }
+        }
+        if ("Failed".equals(status.getPhase()) || "Succeeded".equals(status.getPhase())) {
+            return status.getPhase();
+        }
+        for (K8sContainerDTO c : containers) {
+            if ("Terminated".equals(c.getState()) && c.getWaitingReason() != null && !c.getWaitingReason().isBlank()
+                    && !"Completed".equals(c.getWaitingReason())) {
+                return c.getWaitingReason();
+            }
         }
         return status.getPhase() != null ? status.getPhase() : "Unknown";
     }

@@ -9,6 +9,7 @@ import { Cluster } from './pages/Cluster';
 import { Incidents } from './pages/Incidents';
 import { IncidentDetails } from './pages/IncidentDetails';
 import { Workloads } from './pages/Workloads';
+import { LiveClusterPage } from './pages/LiveClusterPage';
 import { AIAssistant } from './pages/AIAssistant';
 import { Settings } from './pages/Settings';
 import { NotFound } from './pages/NotFound';
@@ -26,6 +27,7 @@ export const App: React.FC = () => {
               <Route path="/incidents" element={<Incidents />} />
               <Route path="/incidents/:id" element={<IncidentDetails />} />
               <Route path="/workloads" element={<Workloads />} />
+              <Route path="/live-cluster" element={<LiveClusterPage />} />
               <Route path="/assistant" element={<AIAssistant />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<NotFound />} />

@@ -12,16 +12,16 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md' })
   let colorClasses = 'bg-slate-800 text-slate-300 border-slate-700';
   let dotColor = 'bg-slate-400';
 
-  if (['healthy', 'ready', 'running'].includes(normalized)) {
+  if (['healthy', 'ready', 'running', 'active', 'available'].includes(normalized)) {
     colorClasses = 'bg-emerald-950/60 text-emerald-400 border-emerald-800/60';
     dotColor = 'bg-emerald-400';
-  } else if (['degraded', 'pending', 'investigating', 'awaiting approval'].includes(normalized)) {
+  } else if (['degraded', 'pending', 'investigating', 'awaiting approval', 'containercreating', 'progressing', 'warning'].includes(normalized)) {
     colorClasses = 'bg-amber-950/60 text-amber-400 border-amber-800/60';
     dotColor = 'bg-amber-400 animate-pulse';
-  } else if (['critical', 'crashloopbackoff', 'notready', 'error'].includes(normalized)) {
+  } else if (['critical', 'crashloopbackoff', 'imagepullbackoff', 'errimagepull', 'createcontainerconfigerror', 'oomkilled', 'failed', 'notready', 'error'].includes(normalized)) {
     colorClasses = 'bg-rose-950/60 text-rose-400 border-rose-800/60';
     dotColor = 'bg-rose-400 animate-pulse';
-  } else if (['resolved', 'completed', 'mitigated'].includes(normalized)) {
+  } else if (['resolved', 'completed', 'succeeded', 'mitigated', 'normal'].includes(normalized)) {
     colorClasses = 'bg-blue-950/60 text-blue-400 border-blue-800/60';
     dotColor = 'bg-blue-400';
   }

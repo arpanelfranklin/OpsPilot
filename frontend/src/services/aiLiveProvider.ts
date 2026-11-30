@@ -75,7 +75,8 @@ async function callGemini(
   query: string,
   history: Array<{ sender: 'user' | 'assistant'; text: string }>,
   apiKey: string,
-  model: string = 'gemini-1.5-flash'
+  model: string = 'gemini-1.5-flash',
+  liveClusterContext?: string | null
 ): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
@@ -97,10 +98,14 @@ async function callGemini(
     parts: [{ text: query }],
   });
 
+  const effectiveSystemPrompt = liveClusterContext
+    ? `${SYSTEM_PROMPT}\n\n${liveClusterContext}`
+    : SYSTEM_PROMPT;
+
   const body = {
     contents,
     systemInstruction: {
-      parts: [{ text: SYSTEM_PROMPT }],
+      parts: [{ text: effectiveSystemPrompt }],
     },
     generationConfig: {
       temperature: 0.7,
@@ -136,9 +141,13 @@ async function callOpenAICompatible(
   history: Array<{ sender: 'user' | 'assistant'; text: string }>,
   apiKey: string,
   endpoint: string,
-  model: string
+  model: string,
+  liveClusterContext?: string | null
 ): Promise<string> {
-  const messages: any[] = [{ role: 'system', content: SYSTEM_PROMPT }];
+  const effectiveSystemPrompt = liveClusterContext
+    ? `${SYSTEM_PROMPT}\n\n${liveClusterContext}`
+    : SYSTEM_PROMPT;
+  const messages: any[] = [{ role: 'system', content: effectiveSystemPrompt }];
 
   const recentHistory = history.slice(-6);
   for (const h of recentHistory) {
@@ -183,7 +192,8 @@ async function callOpenAICompatible(
  */
 export async function queryLiveLLM(
   query: string,
-  history: Array<{ sender: 'user' | 'assistant'; text: string }> = []
+  history: Array<{ sender: 'user' | 'assistant'; text: string }> = [],
+  liveClusterContext?: string | null
 ): Promise<{ text: string; suggestedFollowUps: string[] }> {
   const settings = getAISettings();
 
@@ -194,14 +204,15 @@ export async function queryLiveLLM(
   let fullResponse = '';
 
   if (settings.provider === 'gemini') {
-    fullResponse = await callGemini(query, history, settings.apiKey, settings.model || 'gemini-1.5-flash');
+    fullResponse = await callGemini(query, history, settings.apiKey, settings.model || 'gemini-1.5-flash', liveClusterContext);
   } else if (settings.provider === 'groq') {
     fullResponse = await callOpenAICompatible(
       query,
       history,
       settings.apiKey,
       'https://api.groq.com/openai/v1/chat/completions',
-      settings.model || 'llama-3.3-70b-versatile'
+      settings.model || 'llama-3.3-70b-versatile',
+      liveClusterContext
     );
   } else if (settings.provider === 'openai') {
     fullResponse = await callOpenAICompatible(
@@ -209,7 +220,8 @@ export async function queryLiveLLM(
       history,
       settings.apiKey,
       'https://api.openai.com/v1/chat/completions',
-      settings.model || 'gpt-4o-mini'
+      settings.model || 'gpt-4o-mini',
+      liveClusterContext
     );
   } else if (settings.provider === 'custom') {
     fullResponse = await callOpenAICompatible(
@@ -217,7 +229,8 @@ export async function queryLiveLLM(
       history,
       settings.apiKey,
       settings.customEndpoint || 'http://localhost:11434/v1/chat/completions',
-      settings.model || 'llama3'
+      settings.model || 'llama3',
+      liveClusterContext
     );
   }
 

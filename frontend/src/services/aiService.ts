@@ -2,22 +2,53 @@ import { ChatMessage } from '../types/chat';
 import { initialChatMessages } from '../data/mockChat';
 import { queryAutonomousEngine } from './aiEngine';
 import { queryLiveLLM, getAISettings } from './aiLiveProvider';
+import {
+  buildLiveClusterContextText,
+  tryAnswerWithLiveCluster,
+} from './aiLiveClusterAnalyzer';
+import { kubernetesService } from './kubernetesService';
 
 const delay = (ms: number = 250) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const aiService = {
   /**
-   * Returns default introductory conversation messages.
+   * Returns initial conversation messages enriched with live Kubernetes connectivity when available.
    */
   async getInitialHistory(): Promise<ChatMessage[]> {
+    try {
+      const conn = await kubernetesService.getConnection();
+      if (conn.connected) {
+        const liveWelcome: ChatMessage = {
+          id: 'msg-welcome-live',
+          sender: 'assistant',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          text: `Hello, I am OpsPilot, your Kubernetes Operations Assistant.
+
+I am connected to your **live Kubernetes cluster** (\`${conn.clusterName ?? 'kind'}\`, \`${conn.kubernetesVersion ?? ''}\`) and also have access to OpsPilot incident history (\`INC-102\`).
+
+Ask me to inspect failing pods, container logs, events, or cluster nodes directly from your live cluster!`,
+          suggestedFollowUps: [
+            'Diagnose failing pods in live cluster',
+            'Show live cluster status & nodes',
+            'Show pods in opspilot-demo',
+            'Show recent live cluster events',
+            'Why is the backend unhealthy?',
+          ],
+        };
+        return [liveWelcome];
+      }
+    } catch {
+      // Fallback to default seeded welcome if live K8s endpoint is unavailable
+    }
+
     await delay(50);
     return [...initialChatMessages];
   },
 
   /**
    * Process and respond to ANY user prompt or operational query.
-   * Seamlessly routes between Live Cloud LLM (Gemini/OpenAI/Groq) and the
-   * built-in autonomous SRE reasoning engine.
+   * Integrates live Kubernetes cluster telemetry into both Live Cloud LLM and
+   * the built-in Autonomous SRE Reasoning Engine.
    */
   async sendQuery(
     query: string,
@@ -33,7 +64,7 @@ export const aiService = {
     const isLiveConfigured =
       settings.provider !== 'autonomous' && Boolean(settings.apiKey?.trim());
 
-    // 1. Attempt Live Cloud LLM if user configured an API key
+    // 1. Attempt Live Cloud LLM if user configured an API key (enriched with live K8s context)
     if (isLiveConfigured) {
       try {
         const compactHistory = history.map((m) => ({
@@ -41,20 +72,23 @@ export const aiService = {
           text: m.text,
         }));
 
-        const liveResult = await queryLiveLLM(trimmed, compactHistory);
+        const liveClusterContext = await buildLiveClusterContextText();
+        const liveResult = await queryLiveLLM(trimmed, compactHistory, liveClusterContext);
 
-        // Check if query is about the failing backend to augment with telemetry evidence
-        const qLower = trimmed.toLowerCase();
-        let evidence = undefined;
-        if (
-          qLower.includes('backend') ||
-          qLower.includes('oom') ||
-          qLower.includes('crashloop') ||
-          qLower.includes('102') ||
-          qLower.includes('incident')
-        ) {
-          const autoFallback = queryAutonomousEngine(trimmed);
-          evidence = autoFallback.evidence;
+        const liveAuto = await tryAnswerWithLiveCluster(trimmed);
+        let evidence = liveAuto?.evidence;
+
+        if (!evidence) {
+          const qLower = trimmed.toLowerCase();
+          if (
+            qLower.includes('backend') ||
+            qLower.includes('oom') ||
+            qLower.includes('crashloop') ||
+            qLower.includes('102') ||
+            qLower.includes('incident')
+          ) {
+            evidence = queryAutonomousEngine(trimmed).evidence;
+          }
         }
 
         return {
@@ -71,12 +105,25 @@ export const aiService = {
           'Live AI provider request failed. Seamlessly routing to autonomous engine:',
           liveError?.message || liveError
         );
-        // Fall through to autonomous engine
       }
     }
 
-    // 2. Autonomous SRE Reasoning Engine (Offline / Built-in / Instant)
-    await delay(350); // Natural thinking cadence
+    // 2. Live Kubernetes Cluster Autonomous Diagnostics (if query targets live cluster)
+    const liveClusterAnswer = await tryAnswerWithLiveCluster(trimmed);
+    if (liveClusterAnswer) {
+      return {
+        id: `msg-${Date.now()}`,
+        sender: 'assistant',
+        timestamp: now,
+        text: liveClusterAnswer.text,
+        confidence: liveClusterAnswer.confidence,
+        evidence: liveClusterAnswer.evidence,
+        suggestedFollowUps: liveClusterAnswer.suggestedFollowUps,
+      };
+    }
+
+    // 3. Fallback Autonomous SRE Reasoning Engine (Offline / Seeded / General DevOps)
+    await delay(300);
     const autonomousResult = queryAutonomousEngine(trimmed);
 
     return {

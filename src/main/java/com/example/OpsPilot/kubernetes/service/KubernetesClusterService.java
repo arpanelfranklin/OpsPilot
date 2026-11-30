@@ -1,5 +1,6 @@
 package com.example.OpsPilot.kubernetes.service;
 
+import com.example.OpsPilot.kubernetes.config.KubernetesConfig;
 import com.example.OpsPilot.kubernetes.dto.K8sConnectionDTO;
 import com.example.OpsPilot.kubernetes.dto.K8sNodeDTO;
 import com.example.OpsPilot.kubernetes.exception.KubernetesException;
@@ -9,19 +10,31 @@ import io.kubernetes.client.openapi.ApiException;
 import io.kubernetes.client.openapi.apis.CoreV1Api;
 import io.kubernetes.client.openapi.apis.VersionApi;
 import io.kubernetes.client.openapi.models.V1NodeList;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class KubernetesClusterService {
 
     private final ApiClient apiClient;
     private final NodeMapper nodeMapper;
+    private final KubernetesConfig kubernetesConfig;
+
+    @Autowired
+    public KubernetesClusterService(ApiClient apiClient, NodeMapper nodeMapper,
+                                    @Autowired(required = false) KubernetesConfig kubernetesConfig) {
+        this.apiClient = apiClient;
+        this.nodeMapper = nodeMapper;
+        this.kubernetesConfig = kubernetesConfig;
+    }
+
+    public KubernetesClusterService(ApiClient apiClient, NodeMapper nodeMapper) {
+        this(apiClient, nodeMapper, null);
+    }
 
     /** Check cluster connectivity and return version info. */
     public K8sConnectionDTO checkConnection() {
@@ -70,13 +83,16 @@ public class KubernetesClusterService {
     }
 
     private String resolveClusterName() {
-        // Best-effort: read from system property, env var, or return generic label
+        if (kubernetesConfig != null) {
+            return kubernetesConfig.getEffectiveClusterName();
+        }
         String name = System.getenv("KUBERNETES_CLUSTER_NAME");
         return (name != null && !name.isBlank()) ? name : "opspilot-cluster";
     }
 
     static KubernetesException mapApiException(String context, ApiException e) {
         int status = switch (e.getCode()) {
+            case 400, 422 -> 400;
             case 401 -> 401;
             case 403 -> 403;
             case 404 -> 404;

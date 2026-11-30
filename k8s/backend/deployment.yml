@@ -21,6 +21,7 @@ spec:
         prometheus.io/path: "/actuator/prometheus"
         prometheus.io/port: "8080"
     spec:
+      serviceAccountName: opspilot-reader
       containers:
         - name: opspilot-backend
           image: opspilot-backend:latest
@@ -30,6 +31,8 @@ spec:
               protocol: TCP
               name: http
           env:
+            - name: KUBERNETES_MODE
+              value: "in-cluster"
             - name: SPRING_DATASOURCE_URL
               value: "jdbc:postgresql://opspilot-postgres:5432/postgres"
             - name: SPRING_DATASOURCE_USERNAME

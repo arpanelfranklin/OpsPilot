@@ -37,6 +37,14 @@ export interface K8sContainer {
   resourceLimits: Record<string, string>;
 }
 
+export interface K8sCondition {
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  lastTransitionTime?: string;
+}
+
 export interface K8sPod {
   name: string;
   namespace: string;
@@ -48,6 +56,7 @@ export interface K8sPod {
   creationTimestamp?: string;
   labels: Record<string, string>;
   containers: K8sContainer[];
+  conditions?: K8sCondition[];
   ready: boolean;
 }
 
@@ -61,6 +70,7 @@ export interface K8sDeployment {
   images: string[];
   creationTimestamp?: string;
   condition?: string;
+  conditions?: K8sCondition[];
 }
 
 export interface K8sService {

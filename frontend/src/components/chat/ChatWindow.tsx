@@ -28,12 +28,12 @@ export const ChatWindow: React.FC = () => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const defaultPrompts = [
+    'Diagnose failing pods in live cluster',
+    'Show live cluster status & nodes',
+    'Show pods in opspilot-demo',
+    'Show recent live cluster events',
     'Why is the backend unhealthy?',
     'How to resolve INC-102?',
-    'Which workloads are using the most memory?',
-    'Show all pods in cluster',
-    'Write a deployment YAML',
-    'What is exit code 137?',
   ];
 
   useEffect(() => {

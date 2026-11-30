@@ -5,6 +5,7 @@ import {
   Server,
   AlertOctagon,
   Boxes,
+  Radio,
   Bot,
   Settings,
   ShieldCheck,
@@ -21,6 +22,7 @@ export const Sidebar: React.FC = () => {
     { name: 'Cluster', path: '/cluster', icon: Server },
     { name: 'Incidents', path: '/incidents', icon: AlertOctagon, badge: '2' },
     { name: 'Workloads', path: '/workloads', icon: Boxes },
+    { name: 'Live Cluster', path: '/live-cluster', icon: Radio },
     { name: 'AI Assistant', path: '/assistant', icon: Bot, isAIBadge: true },
   ];
 
